@@ -2,7 +2,10 @@ package com.runtimeverification.rvmonitor.java.rt.util;
 
 import java.io.File;
 import java.io.FileWriter;
+import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -12,11 +15,14 @@ public class TraceDBTrie implements TraceDB {
     private final EventNode root = new EventNode("");
     private final HashMap<String, EventNode> monitorsMap = new HashMap<>();
     private final HashMap<String, List<RawEventNode>> rawMonitorsMap = new HashMap<>();
+    private final HashMap<String, HashMap<String, List<RawEventNode>>> rawTestMonitorsMap = new HashMap<>();
     private final HashMap<String, String> monitorFirstTestMap = new HashMap<>();
 
     ReentrantLock lock = new ReentrantLock();
     boolean allowUpdate = true;
     private String currentTest = "";
+
+    private final boolean breakRawTracesByTest = System.getenv("BREAK_RAW_TRACES") != null && System.getenv("BREAK_RAW_TRACES").equals("true");
 
 
     public TraceDBTrie() {
@@ -54,6 +60,7 @@ public class TraceDBTrie implements TraceDB {
 //            rawMonitorsMap.computeIfAbsent(monitorID, k -> new ArrayList<>()).add(event);
 //        }
         if (allowUpdate) {
+            // Update trace map
             if (rawMonitorsMap.containsKey(monitorID)) {
                 List<RawEventNode> trace = rawMonitorsMap.get(monitorID);
                 RawEventNode lastEvent = trace.get(trace.size() - 1);
@@ -68,6 +75,31 @@ public class TraceDBTrie implements TraceDB {
                 events.add(new RawEventNode(event));
                 rawMonitorsMap.put(monitorID, events);
                 monitorFirstTestMap.put(monitorID, currentTest);
+            }
+
+            if (breakRawTracesByTest) {
+                // Update test map
+                HashMap<String, List<RawEventNode>> rawMonitorsMapForTest = new HashMap<>();
+                if (!rawTestMonitorsMap.containsKey(currentTest)) {
+                    rawTestMonitorsMap.put(currentTest, rawMonitorsMapForTest);
+                } else {
+                    rawMonitorsMapForTest = rawTestMonitorsMap.get(currentTest);
+                }
+
+                if (rawMonitorsMapForTest.containsKey(monitorID)) {
+                    List<RawEventNode> trace = rawMonitorsMapForTest.get(monitorID);
+                    RawEventNode lastEvent = trace.get(trace.size() - 1);
+                    if (event.equals(lastEvent.event)) {
+                        lastEvent.frequency += 1;
+                    } else {
+                        rawMonitorsMapForTest.get(monitorID).add(new RawEventNode(event));
+                    }
+                } else {
+                    // new monitor
+                    List<RawEventNode> events = new ArrayList<>();
+                    events.add(new RawEventNode(event));
+                    rawMonitorsMapForTest.put(monitorID, events);
+                }
             }
         }
         lock.unlock();
@@ -278,9 +310,13 @@ public class TraceDBTrie implements TraceDB {
                 String specName = entry.getKey().split("#")[0];
                 f.put(specName, f.getOrDefault(specName, 0) + 1);
 
-                Map<String, Integer> t = traceTestsFrequency.computeIfAbsent(nextTraceID, k -> new HashMap<>());
+                Map<String, Integer> t = traceTestsFrequency.computeIfAbsent(traceID, k -> new HashMap<>());
                 String testName = monitorFirstTestMap.getOrDefault(entry.getKey(), "N/A");
                 t.put(testName, t.getOrDefault(testName, 0) + 1);
+            }
+
+            if (breakRawTracesByTest) {
+                writeRawTraces();
             }
 
             lock.unlock();
@@ -381,6 +417,48 @@ public class TraceDBTrie implements TraceDB {
             writer.println("OK");
             writer.flush();
             writer.close();
+        } catch (Exception ex) {
+            printError(Arrays.toString(ex.getStackTrace()));
+        }
+    }
+
+    private void writeRawTraces() {
+        if (System.getenv("TRACEDB_PATH") == null) {
+            return;
+        }
+
+        String csvTestsDir = System.getenv("TRACEDB_PATH") + TraceDatabase.getInstance().randomFileName + File.separator + "raw-tests.csv";
+        String csvTracesDir = System.getenv("TRACEDB_PATH") + TraceDatabase.getInstance().randomFileName + File.separator + "raw-traces.csv";
+
+        try {
+            PrintWriter testsWriter = new PrintWriter(new FileWriter(csvTestsDir));
+            PrintWriter tracesWriter = new PrintWriter(new FileWriter(csvTracesDir));
+            Map<String, Integer> testToTestID = new HashMap<>();
+
+            int nextTestID = 0;
+            for (Map.Entry<String, HashMap<String, List<RawEventNode>>> entry : rawTestMonitorsMap.entrySet()) {
+                int testID;
+                if (testToTestID.containsKey(entry.getKey())) {
+                    testID = testToTestID.get(entry.getKey());
+                } else {
+                    testID = nextTestID++;
+                    testToTestID.put(entry.getKey(), testID);
+                    testsWriter.println(testID + " " + entry.getKey());
+                }
+
+                for (Map.Entry<String, List<RawEventNode>> innerEntry : entry.getValue().entrySet()) {
+                    String trace = getTracesRaw(innerEntry.getValue());
+                    tracesWriter.println(testID + " " + trace + " " + innerEntry.getKey());
+                }
+            }
+
+            testsWriter.println("OK");
+            testsWriter.flush();
+            testsWriter.close();
+
+            tracesWriter.println("OK");
+            tracesWriter.flush();
+            tracesWriter.close();
         } catch (Exception ex) {
             printError(Arrays.toString(ex.getStackTrace()));
         }
