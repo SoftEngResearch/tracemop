@@ -1,5 +1,6 @@
 package com.runtimeverification.rvmonitor.java.rt.util;
 
+import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
@@ -430,9 +431,8 @@ public class TraceDBTrie implements TraceDB {
         String csvTestsDir = System.getenv("TRACEDB_PATH") + TraceDatabase.getInstance().randomFileName + File.separator + "raw-tests.csv";
         String csvTracesDir = System.getenv("TRACEDB_PATH") + TraceDatabase.getInstance().randomFileName + File.separator + "raw-traces.csv";
 
-        try {
-            PrintWriter testsWriter = new PrintWriter(new FileWriter(csvTestsDir));
-            PrintWriter tracesWriter = new PrintWriter(new FileWriter(csvTracesDir));
+        try (BufferedWriter testsWriter = new BufferedWriter(new FileWriter(csvTestsDir));
+             BufferedWriter tracesWriter = new BufferedWriter(new FileWriter(csvTracesDir))) {
             Map<String, Integer> testToTestID = new HashMap<>();
 
             int nextTestID = 0;
@@ -443,24 +443,28 @@ public class TraceDBTrie implements TraceDB {
                 } else {
                     testID = nextTestID++;
                     testToTestID.put(entry.getKey(), testID);
-                    testsWriter.println(testID + " " + entry.getKey());
+                    testsWriter.write(testID + " " + entry.getKey());
+                    testsWriter.newLine();
                 }
 
                 for (Map.Entry<String, List<RawEventNode>> innerEntry : entry.getValue().entrySet()) {
                     String trace = getTracesRaw(innerEntry.getValue());
-                    tracesWriter.println(testID + " " + trace + " " + innerEntry.getKey());
+                    tracesWriter.write(testID + " " + trace + " " + innerEntry.getKey());
+                    tracesWriter.newLine();
                 }
             }
 
-            testsWriter.println("OK");
             testsWriter.flush();
-            testsWriter.close();
-
-            tracesWriter.println("OK");
             tracesWriter.flush();
-            tracesWriter.close();
-        } catch (Exception ex) {
-            printError(Arrays.toString(ex.getStackTrace()));
+            tracesWriter.write("OK");
+            tracesWriter.newLine();
+            tracesWriter.flush();
+            testsWriter.write("OK");
+            testsWriter.newLine();
+        } catch (IOException ex) {
+            String message = "Unable to write raw trace export (" + csvTestsDir + ", " + csvTracesDir + "): " + ex;
+            System.err.println("[TraceDBTrie] " + message);
+            printError(message);
         }
     }
 
