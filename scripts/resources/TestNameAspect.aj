@@ -6,11 +6,18 @@ public aspect TestNameAspect {
     public static Stack<String> tests = new Stack<>();
     public static String testName = "";
 
+    private String getTestName(JoinPoint joinPoint) {
+        Object testInstance = joinPoint.getThis();
+        Class<?> testClass = testInstance == null
+                ? joinPoint.getSourceLocation().getWithinType()
+                : testInstance.getClass();
+        return testClass.getName() + "." + joinPoint.getSignature().getName() +
+                "(" + joinPoint.getSourceLocation() + ")";
+    }
+
     pointcut testExec() : execution(@(*..Test || *..Before || *..After) * *(..)) && !adviceexecution() && BaseAspect.notwithin();
     before() : testExec() {
-        String name = thisJoinPointStaticPart.getSourceLocation().getWithinType().getName() + "." +
-                        thisJoinPointStaticPart.getSignature().getName() + "(" + 
-                        thisJoinPointStaticPart.getSourceLocation().toString() + ")";
+        String name = getTestName(thisJoinPoint);
         
         System.out.println("[TraceMOP] Running test " + name);
         testName = name;
@@ -19,9 +26,7 @@ public aspect TestNameAspect {
     }
 
     after() : testExec() {
-        String name = thisJoinPointStaticPart.getSourceLocation().getWithinType().getName() + "." +
-                        thisJoinPointStaticPart.getSignature().getName() + "(" + 
-                        thisJoinPointStaticPart.getSourceLocation().toString() + ")";
+        String name = getTestName(thisJoinPoint);
 
         System.out.println("[TraceMOP] Finishing test " + name);
         if (!testName.isEmpty()) {
@@ -46,9 +51,7 @@ public aspect TestNameAspect {
 
     pointcut testExec2() : execution(* test*(..)) && within(junit.framework.TestCase+) && !adviceexecution() && BaseAspect.notwithin();
     before() : testExec2() {
-        String name = thisJoinPointStaticPart.getSourceLocation().getWithinType().getName() + "." +
-                        thisJoinPointStaticPart.getSignature().getName() + "(" + 
-                        thisJoinPointStaticPart.getSourceLocation().toString() + ")";
+        String name = getTestName(thisJoinPoint);
                         
         System.out.println("[TraceMOP] Running test " + name);
         testName = name;
@@ -57,9 +60,7 @@ public aspect TestNameAspect {
     }
 
     after() : testExec2() {
-        String name = thisJoinPointStaticPart.getSourceLocation().getWithinType().getName() + "." +
-                        thisJoinPointStaticPart.getSignature().getName() + "(" + 
-                        thisJoinPointStaticPart.getSourceLocation().toString() + ")";
+        String name = getTestName(thisJoinPoint);
                         
         System.out.println("[TraceMOP] Finishing test " + name);
         if (!testName.isEmpty()) {
